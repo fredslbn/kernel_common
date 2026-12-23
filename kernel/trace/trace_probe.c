@@ -612,7 +612,6 @@ static int parse_btf_arg(char *varname,
 	if (is_ptr < 0)
 		return is_ptr;
 	if (!is_ptr && field) {
-		/* dot-connected field on an argument is not supported. */
 		trace_probe_log_err(ctx->offset + field - varname,
 				    NOSUP_DAT_ARG);
 		return -EOPNOTSUPP;
@@ -624,7 +623,7 @@ static int parse_btf_arg(char *varname,
 			return -ENOENT;
 		}
 		code->op = FETCH_OP_RETVAL;
-		/* Check whether the function return type is not void */
+
 		if (query_btf_context(ctx) == 0) {
 			if (ctx->proto->type == 0) {
 				trace_probe_log_err(ctx->offset, NO_RETVAL);
@@ -643,15 +642,25 @@ static int parse_btf_arg(char *varname,
 
 	if (!ctx->btf) {
 		ret = query_btf_context(ctx);
-		if (ret < 0 || ctx->nr_params == 0) {
+		if (ret < 0) {
 			trace_probe_log_err(ctx->offset, NO_BTF_ENTRY);
-			return PTR_ERR(params);
+			return ret;
+		}
+		if (ctx->nr_params == 0) {
+			trace_probe_log_err(ctx->offset, NO_BTF_ENTRY);
+			return -ENOENT;
 		}
 	}
+
 	params = ctx->params;
+	if (!params) {
+		trace_probe_log_err(ctx->offset, NO_BTF_ENTRY);
+		return -ENOENT;
+	}
 
 	for (i = 0; i < ctx->nr_params; i++) {
-		const char *name = btf_name_by_offset(ctx->btf, params[i].name_off);
+		const char *name = btf_name_by_offset(ctx->btf,
+						      params[i].name_off);
 
 		if (name && !strcmp(name, varname)) {
 			code->op = FETCH_OP_ARG;
@@ -663,6 +672,7 @@ static int parse_btf_arg(char *varname,
 			goto found;
 		}
 	}
+
 	trace_probe_log_err(ctx->offset, NO_BTFARG);
 	return -ENOENT;
 
@@ -672,14 +682,16 @@ found:
 		trace_probe_log_err(ctx->offset, BAD_BTF_TID);
 		return -EINVAL;
 	}
-	/* Initialize the last type information */
+
 	ctx->last_type = type;
 	ctx->last_bitoffs = 0;
 	ctx->last_bitsize = 0;
+
 	if (field) {
 		ctx->offset += field - varname;
 		return parse_btf_field(field, type, pcode, end, ctx);
 	}
+
 	return 0;
 }
 
